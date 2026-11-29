@@ -75,8 +75,11 @@ struct InputState_t {
 	int16_t mouseX;
 	int16_t mouseY;
 	uint8_t mouseBtnState;
-	bool KBdown;
-	std::string KBkey;
+	bool KBdown = false;
+	std::string KBkey = "";
+
+	uint8_t KDownP2 = 0;
+	uint8_t KHeldP2 = 0;
 };
 
 enum PrintMode_t

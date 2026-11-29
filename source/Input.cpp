@@ -7,6 +7,8 @@
 Input::Input(PicoRam* memory):
     _currentKDown(0),
     _currentKHeld(0),
+    _currentKDownP2(0),
+    _currentKHeldP2(0),
     _mouseX(0),
     _mouseY(0),
     _mouseBtnState(0),
@@ -16,17 +18,22 @@ Input::Input(PicoRam* memory):
     _memory = memory;
 
     std::fill(_framesHeld, _framesHeld + 8, 0);
+    std::fill(_framesHeldP2, _framesHeldP2 + 8, 0);
 }
 
-void Input::SetState(uint8_t kdown, uint8_t kheld){
+void Input::SetState(uint8_t kdown, uint8_t kheld, uint8_t kdownP2, uint8_t kheldP2){
     _currentKDown = kdown;
     _currentKHeld = kheld;
+    _currentKDownP2 = kdownP2 & 0x3F;
+    _currentKHeldP2 = kheldP2 & 0x3F;
+
     //key 6 (PAUSE MENU) only fires for one frame, even if held
     if ((_currentKHeld & BITMASK(6)) && !(_currentKDown & BITMASK(6))) {
         _currentKHeld = _currentKHeld & ~(BITMASK(6));
     }
     //memory only stores buttons 0-5, not 6 or 7
     _memory->hwState.buttonStates[0] = kheld & 0x3F;
+    _memory->hwState.buttonStates[1] = _currentKHeldP2;
 
     uint8_t repeatDelay = _memory->hwState.btnpRepeatDelay == 0 
         ? 15 
@@ -61,6 +68,21 @@ void Input::SetState(uint8_t kdown, uint8_t kheld){
             _currentKDown = _currentKDown | BITMASK(i);
         }
     }
+
+    // Player 2 repeat tracking (buttons 0-5)
+    for (int i = 0; i < 6; i++) {
+        bool downP2 = BITMASK(i) & _currentKHeldP2;
+
+        _framesHeldP2[i] = downP2 ? _framesHeldP2[i] + 1 : 0;
+        if (_framesHeldP2[i] > 60000) _framesHeldP2[i] = repeatDelay;
+
+        bool repeatPressedP2 = (_framesHeldP2[i] >= repeatDelay) &&
+                               ((_framesHeldP2[i] - repeatDelay) % repeatInterval == 0);
+
+        if (repeatPressedP2) {
+            _currentKDownP2 = _currentKDownP2 | BITMASK(i);
+        }
+    }
 }
 
 void Input::SetMouse(int16_t mouseX, int16_t mouseY, uint8_t mouseBtnState){
@@ -74,33 +96,34 @@ void Input::SetKeyboard(bool kbDown, std::string kbKey){
 	_kbKey = kbKey;
 }
 
-uint8_t Input::btn(){
-    return _currentKHeld;
+uint16_t Input::btn(){
+    return (uint16_t)(_currentKHeld & 0x3F) | ((uint16_t)(_currentKHeldP2 & 0x3F) << 8);
 }
 
-//todo: repetition behavior to match pico 8
-uint8_t Input::btnp(){
-    return _currentKDown;
+uint16_t Input::btnp(){
+    return (uint16_t)(_currentKDown & 0x3F) | ((uint16_t)(_currentKDownP2 & 0x3F) << 8);
 }
 
 bool Input::btn(uint8_t i){
-    return BITMASK(i) & btn();
+    if (i >= 8) return false;
+    return (BITMASK(i) & _currentKHeld) != 0;
 }
 
-//todo: repetition behavior to match pico 8
 bool Input::btnp(uint8_t i){
-    return BITMASK(i) & btnp();
+    if (i >= 8) return false;
+    return (BITMASK(i) & _currentKDown) != 0;
 }
 
 bool Input::btn(uint8_t i, uint8_t p){
-    //no multiplayer support for now
-    return p == 0 ? btn(i) : 0;
+    if (p == 0) return btn(i);
+    if (p == 1 && i < 6) return (BITMASK(i) & _currentKHeldP2) != 0;
+    return false;
 }
 
-//todo: repetition behavior to match pico 8
 bool Input::btnp(uint8_t i, uint8_t p){
-    //no multiplayer support for now
-    return p == 0 ? btnp(i) : 0;
+    if (p == 0) return btnp(i);
+    if (p == 1 && i < 6) return (BITMASK(i) & _currentKDownP2) != 0;
+    return false;
 }
 
 int16_t Input::getMouseX() {

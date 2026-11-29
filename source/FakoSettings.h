@@ -39,7 +39,7 @@ function _init()
 	end
 	refreshcolors()
 	
-	settinglist = {'kbmode','resizekey','stretch','menustyle','bgcolor'}
+	settinglist = {'kbmode','resizekey','stretch','menustyle','bgcolor','displayfilter'}
 	settings = {}
 	for i,v in ipairs(settinglist) do
 		settings[v] = __getsetting(v) + 1
@@ -66,6 +66,11 @@ function _init()
 				name = 'stretch mode',
 				vn = 'stretch',
 				ch ={'pixel perfect','pixel perfect stretch','stretch to fit','overflow stretch','alt screen pixel perfect','alt screen stretch'}
+			},
+			{
+				name = 'crt / bezel filter',
+				vn = 'displayfilter',
+				ch ={'clean','crt scanlines','arcade bezel','bezel + crt'}
 			}
 		}},
 		{name='menu',ops = {

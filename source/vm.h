@@ -110,6 +110,9 @@ class Vm {
     bool DownloadBBSCart(string lid, string filename);
     bool IsBBSCartDownloaded(string filename);
     vector<BBSCartItem> GetBBSFeaturedCarts();
+    vector<BBSCartItem> SearchBBSCarts(string query);
+    vector<string> GetFavorites();
+    bool ToggleFavorite(string cartPath);
     void RefreshCartList();
 
     bool ExecuteLua(string luaString, string callbackFunction);
@@ -184,5 +187,11 @@ class Vm {
 
     size_t serializeLuaState(char* dest);
     void deserializeLuaState(const char* src, size_t len);
+
+    bool SaveQuickState();
+    bool LoadQuickState();
+    bool HasQuickState();
+    std::string getQuickStatePath();
+    bool IsSystemCart();
 };
 

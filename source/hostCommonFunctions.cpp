@@ -31,7 +31,8 @@ std::string defaultIni =
 "resizekey = 1\n"
 "kbmode = 0\n"
 "menustyle = 0\n"
-"bgcolor = 0\n";
+"bgcolor = 0\n"
+"displayfilter = 2\n";
 
 void Host::setUpPaletteColors(){
     _paletteColors[0] = COLOR_00;
@@ -171,6 +172,12 @@ void Host::loadSettingsIni(){
 	//bgcolor
 	long bgcolorSetting = settingsIni.GetLongValue("settings", "bgcolor", (long)Gray);
 	bgcolor = (BgColorOption) bgcolorSetting;
+
+	//displayfilter (0=clean, 1=crt, 2=bezel, 3=crt+bezel)
+	long displayFilterSetting = settingsIni.GetLongValue("settings", "displayfilter", (long)FilterArcadeBezel);
+	if (displayFilterSetting >= 0 && displayFilterSetting <= (long)FilterBezelAndCrt) {
+		displayFilter = (DisplayFilterOption) displayFilterSetting;
+	}
 }
 
 void Host::saveSettingsIni(){
@@ -187,6 +194,7 @@ void Host::saveSettingsIni(){
     settingsIni.SetLongValue("settings", "kbmode", kbmode);
     settingsIni.SetLongValue("settings", "menustyle", menustyle);
     settingsIni.SetLongValue("settings", "bgcolor", bgcolor);
+    settingsIni.SetLongValue("settings", "displayfilter", displayFilter);
 	
     std::string settingsIniStr = "";
     settingsIni.Save(settingsIniStr, false);
@@ -273,6 +281,8 @@ int Host::getSetting(std::string sname) {
 	}else if(sname == "bgcolor"){
 		Logger_Write("Returning bg color setting\n");
 		return bgcolor;
+	}else if(sname == "displayfilter"){
+		return (int)displayFilter;
 	}else if(sname == "p8_bgcolor"){
 		
 		Logger_Write("Returning pico 8 bg color setting\n");
@@ -333,6 +343,11 @@ void Host::setSetting(std::string sname, int sval) {
 	}else if(sname == "bgcolor"){
 		Logger_Write("setting bgcolor\n");
 		bgcolor = (BgColorOption) sval;
+		
+	}else if(sname == "displayfilter"){
+		int clamped = ((sval % 4) + 4) % 4;
+		displayFilter = (DisplayFilterOption)clamped;
+		saveSettingsIni();
 		
 	}else if(sname == "packinloaded"){
 		Logger_Write("setting packinloaded\n");

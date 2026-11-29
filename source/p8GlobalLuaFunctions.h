@@ -203,11 +203,44 @@ function menuitem(index, label, callback)
 end
 
 function __addbreadcrumb(label, carttoload)
-    __f08_menu_items[8] = {nil, nil}
-    __f08_menu_items[8][1] = label
-    __f08_menu_items[8][2] = function() load(carttoload) end
+    __f08_menu_items[11] = {nil, nil}
+    __f08_menu_items[11][1] = label
+    __f08_menu_items[11][2] = function() load(carttoload) end
 end
 
+__f08_menu_toast = ""
+__f08_menu_toast_timer = 0
+
+function __f08_do_quicksave()
+    if __quicksave and __quicksave() then
+        __f08_menu_toast = "state saved!"
+        __f08_menu_toast_timer = 75
+    else
+        __f08_menu_toast = "save unavailable"
+        __f08_menu_toast_timer = 75
+    end
+end
+
+function __f08_do_quickload()
+    if __quickload and __quickload() then
+        __f08_menu_toast = ""
+        __f08_menu_toast_timer = 0
+        __f08_menu_selected = 0
+        __togglepausemenu()
+    else
+        __f08_menu_toast = "no saved state"
+        __f08_menu_toast_timer = 75
+    end
+end
+
+function __f08_do_cyclefilter()
+    if __cycledisplayfilter then
+        __cycledisplayfilter()
+    end
+    if __displayfilterlabel and __f08_menu_items[8] then
+        __f08_menu_items[8][1] = __displayfilterlabel()
+    end
+end
 
 __f08_menu_items = {
     [0] = {"continue", __togglepausemenu},
@@ -216,14 +249,17 @@ __f08_menu_items = {
     {nil, nil},
     {nil, nil},
     {nil, nil},
+    {"quick save", __f08_do_quicksave},
+    {"quick load", __f08_do_quickload},
+    {"display: bezel", __f08_do_cyclefilter},
     {"reset cart", __resetcart},
-    {"exit to menu", __loaddefaultcart},
-    {"exit to settings", __loadsettingscart}
+    {"exit to menu", __loaddefaultcart}
 }
 
 __f08_menu_selected = 0
 
 function __z8_reset_menu()
+    local flabel = (__displayfilterlabel and __displayfilterlabel()) or "display: bezel"
     __f08_menu_items = {
         [0] = {"continue", __togglepausemenu},
         {nil, nil},
@@ -231,31 +267,50 @@ function __z8_reset_menu()
         {nil, nil},
         {nil, nil},
         {nil, nil},
+        {"quick save", __f08_do_quicksave},
+        {"quick load", __f08_do_quickload},
+        {flabel, __f08_do_cyclefilter},
         {"reset cart", __resetcart},
-        {"exit to menu", __loaddefaultcart},
-        {"exit to settings", __loadsettingscart}
+        {"exit to menu", __loaddefaultcart}
     }
     __f08_menu_selected = 0
+    __f08_menu_toast = ""
+    __f08_menu_toast_timer = 0
 end
 
 function __f08_menu_update()
+    if __f08_menu_toast_timer > 0 then
+        __f08_menu_toast_timer = __f08_menu_toast_timer - 1
+        if __f08_menu_toast_timer <= 0 then
+            __f08_menu_toast = ""
+        end
+    end
+
+    if __displayfilterlabel and __f08_menu_items[8] then
+        __f08_menu_items[8][1] = __displayfilterlabel()
+    end
+
+    local max_idx = 11
+    if not __f08_menu_items[11] then max_idx = 10 end
+
     if btnp(2) and __f08_menu_selected > 0 then
         repeat
             __f08_menu_selected = __f08_menu_selected - 1
         until __f08_menu_selected <= 0 or (__f08_menu_items[__f08_menu_selected] and __f08_menu_items[__f08_menu_selected][1] ~= nil)
-    elseif btnp(3) and __f08_menu_selected < #__f08_menu_items then
+    elseif btnp(3) and __f08_menu_selected < max_idx then
         repeat
             __f08_menu_selected = __f08_menu_selected + 1
-        until __f08_menu_selected >= #__f08_menu_items or (__f08_menu_items[__f08_menu_selected] and __f08_menu_items[__f08_menu_selected][1] ~= nil)
+        until __f08_menu_selected >= max_idx or (__f08_menu_items[__f08_menu_selected] and __f08_menu_items[__f08_menu_selected][1] ~= nil)
     end
 
     local is_action = btnp(4) or btnp(5)
     local is_horizontal = btnp(0) or btnp(1)
     local is_custom = (__f08_menu_selected >= 1 and __f08_menu_selected <= 5)
+    local is_filter = (__f08_menu_selected == 8)
 
-    -- Standard items (continue, reset, exit) ONLY activate on action buttons (O/X).
-    -- Custom cart items (1-5) can also respond to horizontal arrows (Left/Right).
-    if is_action or (is_horizontal and is_custom) then
+    -- Standard items activate on action buttons (O/X).
+    -- Custom cart items (1-5) and display filter (8) also respond to Left/Right.
+    if is_action or (is_horizontal and (is_custom or is_filter)) then
 		local bval = 0
 		local allowreturn = false
 		
@@ -290,24 +345,25 @@ function __f08_menu_draw()
     fillp(0)
     color(7)
 
-    local menuwidth = 82
+    local menuwidth = 96
     local itemcount = 0
-    for i=0, 8, 1 do
+    for i=0, 11, 1 do
         item = __f08_menu_items[i]
         if item and item[1] then
             itemcount = itemcount + 1
         end
     end
-    local menuheight = 8 + itemcount*10
-    local menux = (128 - menuwidth) / 2
-    local menuy = (128 - menuheight) / 2
+    local extra_h = (__f08_menu_toast ~= "") and 10 or 0
+    local menuheight = 8 + itemcount*9 + extra_h
+    local menux = flr((128 - menuwidth) / 2)
+    local menuy = flr((128 - menuheight) / 2)
 
     rectfill(menux, menuy, menux + menuwidth, menuy + menuheight, 0)
     rect(menux+1, menuy+1, menux + menuwidth-1, menuy + menuheight-1, 7)
-    local itemx = menux + 8
+    local itemx = menux + 9
     local itemy = menuy + 6
 
-    for i=0, 8, 1 do
+    for i=0, 11, 1 do
         item = __f08_menu_items[i]
         if item and item[1] then
             local is_sel = (i == __f08_menu_selected)
@@ -321,8 +377,13 @@ function __f08_menu_draw()
                 pset(itemx-3, itemy+2, 10)
             end
 
-            itemy = itemy + 10
+            itemy = itemy + 9
         end
+    end
+
+    if __f08_menu_toast ~= "" then
+        local tx = flr(64 - (#__f08_menu_toast * 2))
+        print(__f08_menu_toast, tx, itemy + 1, 11)
     end
 end
 
@@ -362,25 +423,73 @@ eris.unperm = {}
 eris.original_G = {}
 
 eris.init_persist_all = function()
-  -- lua pairs is not sorted. The order is actually random, changes on every execution (wtf?)
-  
   eris.settings("path", true)
-  
-  local keyset={}
-  local n=0
-  for k,v in pairs(_G) do
-    n=n+1
-    keyset[n]=k
+  eris.perm = {}
+  eris.unperm = {}
+  eris.original_G = {}
+
+  local next_id = 1
+  local function add_perm(val)
+    if val == nil then return end
+    local tv = type(val)
+    if tv ~= "function" and tv ~= "table" and tv ~= "userdata" and tv ~= "thread" then return end
+    if eris.perm[val] ~= nil then return end
+    eris.perm[val] = next_id
+    eris.unperm[next_id] = val
+    next_id += 1
+  end
+
+  local keyset = {}
+  local n = 0
+  for k, _ in pairs(_G) do
+    n = n + 1
+    keyset[n] = k
   end
   table.sort(keyset)
-  local i=0
-  for i=1,n do
-    local k=keyset[i]
-    local v=_G[k]
-    eris.perm[v] = i
-    eris.unperm[i] = v
+  for i = 1, n do
+    local k = keyset[i]
+    local v = _G[k]
     eris.original_G[k] = v
+    if k ~= "__z8_loop" and k ~= "__cart_sandbox" then
+      add_perm(v)
+      if type(v) == "table" and k ~= "_G" and k ~= "eris" then
+        local subkeys = {}
+        local sn = 0
+        for sk, _ in pairs(v) do
+          if type(sk) == "string" then
+            sn = sn + 1
+            subkeys[sn] = sk
+          end
+        end
+        table.sort(subkeys)
+        for j = 1, sn do
+          add_perm(v[subkeys[j]])
+        end
+      end
+    end
   end
+
+  local smt = getmetatable("")
+  if smt then
+    add_perm(smt)
+    if smt.__index then add_perm(smt.__index) end
+  end
+  add_perm(_G)
+end
+
+eris.persist_cart_state = function()
+  if not __z8_loop or not __cart_sandbox then return nil end
+  return eris.persist(eris.perm, { loop = __z8_loop, sandbox = __cart_sandbox })
+end
+
+eris.restore_cart_state = function(persisted)
+  if not persisted or #persisted == 0 then return false end
+  local state = eris.unpersist(eris.unperm, persisted)
+  if not state or not state.loop or not state.sandbox then return false end
+  __z8_loop = state.loop
+  __cart_sandbox = state.sandbox
+  rawset(debug.getregistry(), "__PICO8_SANDBOX", __cart_sandbox)
+  return true
 end
 
 eris.persist_all = function()
@@ -483,7 +592,10 @@ local picofuncnames = {
     -- fake-08 internal
     __ispaused = 1, __resetcart = 1, __loaddefaultcart = 1, __loadsettingscart = 1,
     __listcarts = 1, __listdirs = 1, __cd = 1, __pwd = 1, __refreshcarts = 1,
-    __bbs_listfeatured = 1, __bbs_download = 1, __bbs_isdownloaded = 1,
+    __bbs_listfeatured = 1, __bbs_search = 1, __bbs_download = 1, __bbs_isdownloaded = 1,
+    __fav_list = 1, __fav_toggle = 1,
+    __quicksave = 1, __quickload = 1, __hasquickstate = 1,
+    __cycledisplayfilter = 1, __displayfilterlabel = 1,
     __getbioserror = 1, __getsetting = 1, __setsetting = 1, __loadlabel = 1
  }
  return picofuncnames[funcname] == 1
@@ -635,17 +747,6 @@ function __z8_tick()
     end
 
     ret, err = coresume(__z8_loop)
-
-    -- XXX: test eris persistence
-    __z8_persist_delay += 1
-    if __z8_persist_delay > 30 and btnp(13) then
-        __z8_persist_delay = 0
-        if backup then
-            __z8_loop = unpersist(backup)
-        else
-            backup = persist(__z8_loop)
-        end
-    end
 
     if __z8_stopped then
         __z8_stopped = false -- FIXME: what now?

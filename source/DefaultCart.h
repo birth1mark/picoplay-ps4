@@ -42,6 +42,7 @@ end
 --classic
 
 charset = "0123456789abcdefghijklmnopqrstuvwxyz_-"
+search_charset = "abcdefghijklmnopqrstuvwxyz0123456789 "
 
 stars = {}
 for i = 1, 28 do
@@ -62,9 +63,26 @@ function draw_stars()
 	end
 end
 
-function get_char_idx(c)
-	for i = 1, #charset do
-		if sub(charset, i, i) == c then return i end
+function draw_fav_star(x, y, col)
+	pset(x + 2, y, col)
+	line(x, y + 1, x + 4, y + 1, col)
+	line(x + 1, y + 2, x + 3, y + 2, col)
+	pset(x + 1, y + 3, col)
+	pset(x + 3, y + 3, col)
+	pset(x, y + 4, col)
+	pset(x + 4, y + 4, col)
+end
+
+function cart_basename(path)
+	if not path then return "" end
+	local lastslash = findlastchar(path, "/")
+	if lastslash then return sub(path, lastslash + 1) end
+	return path
+end
+
+function get_char_idx_in(cs, c)
+	for i = 1, #cs do
+		if sub(cs, i, i) == c then return i end
 	end
 	return 1
 end
@@ -77,8 +95,57 @@ function replace_char_at(str, pos, newchar)
 	return pre .. newchar .. post
 end
 
-function classic_init()
+function trim_spaces(s)
+	local a = 1
+	local b = #s
+	while a <= b and sub(s, a, a) == " " do a += 1 end
+	while b >= a and sub(s, b, b) == " " do b -= 1 end
+	if a > b then return "" end
+	return sub(s, a, b)
+end
+
+function is_cart_fav(path)
+	if not fav_map then return false end
+	return fav_map[cart_basename(path)] == true
+end
+
+function rebuild_visible_carts(keep_path)
+	local favs_list = {}
+	local rest_list = {}
+	for i = 1, #all_carts do
+		local c = all_carts[i]
+		if is_cart_fav(c) then
+			add(favs_list, c)
+		else
+			add(rest_list, c)
+		end
+	end
 	carts = {}
+	for i = 1, #favs_list do add(carts, favs_list[i]) end
+	if not fav_only then
+		for i = 1, #rest_list do add(carts, rest_list[i]) end
+	end
+	numcarts = #carts
+	if numcarts == 0 then
+		cidx = 0
+		return
+	end
+	if keep_path and keep_path ~= "" then
+		for i = 1, numcarts do
+			if carts[i] == keep_path then
+				cidx = i
+				return
+			end
+		end
+	end
+	if cidx < 1 or cidx > numcarts then cidx = 1 end
+end
+
+function classic_init()
+	all_carts = {}
+	carts = {}
+	fav_map = {}
+	fav_only = false
 	numcarts = 0
 	cidx = 0
 	carttoload = ""
@@ -94,11 +161,19 @@ function classic_init()
 	bbs_custom_mode = false
 	bbs_custom_id = "11925"
 	bbs_custom_pos = 1
+	bbs_search_mode = false
+	bbs_search_query = "celeste"
+	bbs_search_pos = 1
+	bbs_search_active = false
+	bbs_search_label = ""
+
+	if __fav_list then
+		fav_map = __fav_list()
+	end
 
 	if __listcarts then
-		carts = __listcarts()
-		numcarts = #carts
-		if numcarts > 0 then cidx = 1 end
+		all_carts = __listcarts()
+		rebuild_visible_carts("")
 	end
 
 	if __bbs_listfeatured then
@@ -111,13 +186,15 @@ function classic_init()
 end
 
 function classic_refreshlists()
-	if __listcarts then
-		carts = __listcarts()
-		numcarts = #carts
-		if cidx > numcarts then cidx = numcarts end
-		if cidx == 0 and numcarts > 0 then cidx = 1 end
+	local cur_path = (cidx > 0 and cidx <= numcarts) and carts[cidx] or ""
+	if __fav_list then
+		fav_map = __fav_list()
 	end
-	if __bbs_listfeatured then
+	if __listcarts then
+		all_carts = __listcarts()
+		rebuild_visible_carts(cur_path)
+	end
+	if not bbs_search_active and __bbs_listfeatured then
 		bbs_items = __bbs_listfeatured()
 	end
 
@@ -139,18 +216,31 @@ function classic_update()
 			return
 		end
 
-		-- Left (0) / Up (2): Previous Cartridge (with wrap-around)
-		if btnp(0) or btnp(2) then
+		-- Left (0): Previous Cartridge (with wrap-around)
+		if btnp(0) then
 			if numcarts > 0 then
 				cidx -= 1
 				if cidx < 1 then cidx = numcarts end
 			end
-		elseif btnp(1) or btnp(3) then
-			-- Right (1) / Down (3): Next Cartridge (with wrap-around)
+		elseif btnp(1) then
+			-- Right (1): Next Cartridge (with wrap-around)
 			if numcarts > 0 then
 				cidx += 1
 				if cidx > numcarts then cidx = 1 end
 			end
+		elseif btnp(2) then
+			-- Up (2): Toggle Favorite on selected cart
+			if cidx > 0 and cidx <= numcarts and __fav_toggle then
+				local target = carts[cidx]
+				local now_fav = __fav_toggle(target)
+				fav_map[cart_basename(target)] = now_fav and true or nil
+				rebuild_visible_carts(target)
+			end
+		elseif btnp(3) then
+			-- Down (3): Toggle ALL / FAVS filter
+			local cur_path = (cidx > 0 and cidx <= numcarts) and carts[cidx] or ""
+			fav_only = not fav_only
+			rebuild_visible_carts(cur_path)
 		end
 
 		-- Cross (5): Launch Game!
@@ -163,8 +253,11 @@ function classic_update()
 			end
 		end
 
-	elseif not bbs_custom_mode then
+	elseif not bbs_custom_mode and not bbs_search_mode then
 		-- BBS STORE BROWSER MODE
+		-- Item 1 = [? SEARCH BBS] (or [X CLEAR SEARCH]),
+		-- Items 2..#bbs_items+1 = bbs_items[1..#bbs_items],
+		-- Last item = [+ ENTER CART ID]
 		if btnp(4) then
 			-- Back to local arcade
 			bbs_mode = false
@@ -172,7 +265,7 @@ function classic_update()
 			return
 		end
 
-		local total_items = #bbs_items + 1
+		local total_items = #bbs_items + 2
 
 		if btnp(2) then
 			bbs_idx = max(1, bbs_idx - 1)
@@ -187,8 +280,25 @@ function classic_update()
 		end
 
 		if btnp(5) then
-			if bbs_idx <= #bbs_items then
-				local item = bbs_items[bbs_idx]
+			if bbs_idx == 1 then
+				if bbs_search_active then
+					-- Clear search back to curated featured list
+					bbs_search_active = false
+					bbs_search_label = ""
+					bbs_status = ""
+					if __bbs_listfeatured then
+						bbs_items = __bbs_listfeatured()
+					end
+					bbs_idx = 1
+					bbs_scroll = 0
+				else
+					-- Open BBS Search keypad
+					bbs_search_mode = true
+					bbs_search_pos = 1
+					bbs_status = ""
+				end
+			elseif bbs_idx >= 2 and bbs_idx <= #bbs_items + 1 then
+				local item = bbs_items[bbs_idx - 1]
 				if item.downloaded then
 					load(item.file)
 				else
@@ -212,6 +322,64 @@ function classic_update()
 				bbs_custom_id = "11925"
 				bbs_custom_pos = 1
 				bbs_status = ""
+			end
+		end
+
+	elseif bbs_search_mode then
+		-- BBS LIVE SEARCH KEYPAD MODE
+		if btnp(4) then
+			bbs_search_mode = false
+			bbs_status = ""
+			return
+		end
+
+		if btnp(0) then
+			bbs_search_pos = max(1, bbs_search_pos - 1)
+		end
+		if btnp(1) then
+			if bbs_search_pos < #bbs_search_query then
+				bbs_search_pos += 1
+			elseif #bbs_search_query < 16 then
+				bbs_search_query = bbs_search_query .. "a"
+				bbs_search_pos = #bbs_search_query
+			end
+		end
+
+		if btnp(2) then
+			local cur_char = sub(bbs_search_query, bbs_search_pos, bbs_search_pos)
+			local idx = (get_char_idx_in(search_charset, cur_char) % #search_charset) + 1
+			bbs_search_query = replace_char_at(bbs_search_query, bbs_search_pos, sub(search_charset, idx, idx))
+		end
+		if btnp(3) then
+			local cur_char = sub(bbs_search_query, bbs_search_pos, bbs_search_pos)
+			local idx = get_char_idx_in(search_charset, cur_char) - 1
+			if idx < 1 then idx = #search_charset end
+			bbs_search_query = replace_char_at(bbs_search_query, bbs_search_pos, sub(search_charset, idx, idx))
+		end
+
+		if btnp(5) then
+			local q = trim_spaces(bbs_search_query)
+			if #q == 0 then
+				bbs_status = "TYPE A SEARCH WORD"
+			else
+				bbs_status = "SEARCHING BBS..."
+				flip()
+				if __bbs_search then
+					local found = __bbs_search(q)
+					if found and #found > 0 then
+						bbs_items = found
+						bbs_search_active = true
+						bbs_search_label = q
+						bbs_search_mode = false
+						bbs_idx = 2
+						bbs_scroll = 0
+						bbs_status = tostr(#found) .. " FOUND FOR: " .. sub(q, 1, 10)
+					else
+						bbs_status = "NO RESULTS / OFFLINE"
+					end
+				else
+					bbs_status = "SEARCH UNAVAILABLE"
+				end
 			end
 		end
 
@@ -240,12 +408,12 @@ function classic_update()
 		-- Up / Down cycle character
 		if btnp(2) then
 			local cur_char = sub(bbs_custom_id, bbs_custom_pos, bbs_custom_pos)
-			local idx = (get_char_idx(cur_char) % #charset) + 1
+			local idx = (get_char_idx_in(charset, cur_char) % #charset) + 1
 			bbs_custom_id = replace_char_at(bbs_custom_id, bbs_custom_pos, sub(charset, idx, idx))
 		end
 		if btnp(3) then
 			local cur_char = sub(bbs_custom_id, bbs_custom_pos, bbs_custom_pos)
-			local idx = get_char_idx(cur_char) - 1
+			local idx = get_char_idx_in(charset, cur_char) - 1
 			if idx < 1 then idx = #charset end
 			bbs_custom_id = replace_char_at(bbs_custom_id, bbs_custom_pos, sub(charset, idx, idx))
 		end
@@ -278,7 +446,7 @@ function draw_action_btn(x, y, btn_text, label_text, btn_col)
 end
 
 -- Renders an authentic physical PICO-8 cartridge card
-function draw_cart_card(cx, cy, filename, is_selected)
+function draw_cart_card(cx, cy, filename, is_selected, is_fav)
 	-- Drop shadow
 	rectfill(cx + 2, cy + 2, cx + 57, cy + 39, 0)
 
@@ -307,17 +475,21 @@ function draw_cart_card(cx, cy, filename, is_selected)
 	line(cx + 5, cy + 9, cx + 50, cy + 9, 11)
 	line(cx + 5, cy + 10, cx + 50, cy + 10, 12)
 
+	-- Gold favorite star badge in sticker corner
+	if is_fav then
+		draw_fav_star(cx + 44, cy + 12, 9)
+		draw_fav_star(cx + 44, cy + 11, 10)
+	end
+
 	-- Title on the sticker
-	local cleanname = filename
-	local lastslash = findlastchar(cleanname, "/")
-	if lastslash then cleanname = sub(cleanname, lastslash + 1) end
+	local cleanname = cart_basename(filename)
 	local lastdot = 0
 	for d = 1, #cleanname do
 		if sub(cleanname, d, d) == "." then lastdot = d break end
 	end
 	if lastdot > 0 then cleanname = sub(cleanname, 1, lastdot - 1) end
 	cleanname = sub(cleanname, 1, 10)
-	print(cleanname, cx + 28 - (#cleanname * 2), cy + 15, 0)
+	print(cleanname, cx + 28 - (#cleanname * 2), cy + 16, 0)
 
 	-- Fantasy console branding
 	print("PICOPLAY", cx + 12, cy + 24, 5)
@@ -362,7 +534,7 @@ function classic_draw()
 		-- Active Tab: LOCAL
 		rectfill(3, 13, 61, 22, 12)
 		rect(3, 13, 61, 22, 7)
-		print("LOCAL CARTS", 10, 15, 0)
+		print(fav_only and "FAV CARTS" or "LOCAL CARTS", fav_only and 14 or 10, 15, 0)
 
 		-- Inactive Tab: BBS GET
 		rectfill(66, 13, 124, 22, 1)
@@ -370,11 +542,13 @@ function classic_draw()
 		print("BBS STORE", 77, 15, 6)
 
 		-- PROMPT BANNER
-		print("PRESS [O] TO SWITCH", 24, 25, 10)
+		print("UP:FAV  DN:FILTER  O:BBS", 16, 25, 10)
 
 		-- CENTER CARTRIDGE DISPLAY
-		local cur_cart_name = (cidx > 0 and cidx <= numcarts) and carts[cidx] or "(no carts)"
-		draw_cart_card(36, 33, cur_cart_name, true)
+		local has_cur = (cidx > 0 and cidx <= numcarts)
+		local cur_cart_name = has_cur and carts[cidx] or (fav_only and "(no favs)" or "(no carts)")
+		local cur_is_fav = has_cur and is_cart_fav(cur_cart_name)
+		draw_cart_card(36, 33, cur_cart_name, true, cur_is_fav)
 
 		-- Animated Left / Right Arrows
 		if numcarts > 1 then
@@ -390,9 +564,7 @@ function classic_draw()
 		rect(7, 78, 120, 106, 5)
 
 		-- Cartridge Title
-		local disptitle = cur_cart_name
-		local lastslash = findlastchar(disptitle, "/")
-		if lastslash then disptitle = sub(disptitle, lastslash + 1) end
+		local disptitle = cart_basename(cur_cart_name)
 		disptitle = sub(disptitle, 1, 18)
 		local tx = 64 - (#disptitle * 2)
 		print(disptitle, tx + 1, 82, 0)
@@ -404,12 +576,18 @@ function classic_draw()
 		rect(12, 93, 52, 101, 5)
 		print(countstr, 32 - (#countstr * 2), 95, 10)
 
-		-- Badge 2: Type Pill
-		local is_png = (sub(cur_cart_name, -4) == ".png")
-		local typestr = is_png and "PNG-CART" or "P8-SRC"
-		rectfill(72, 93, 115, 101, 1)
-		rect(72, 93, 115, 101, 5)
-		print(typestr, 94 - (#typestr * 2), 95, 11)
+		-- Badge 2: Favorite or Type Pill
+		if cur_is_fav then
+			rectfill(72, 93, 115, 101, 9)
+			rect(72, 93, 115, 101, 10)
+			print("* FAV *", 80, 95, 0)
+		else
+			local is_png = (sub(cur_cart_name, -4) == ".png")
+			local typestr = fav_only and "DN:ALL" or (is_png and "PNG-CART" or "P8-SRC")
+			rectfill(72, 93, 115, 101, 1)
+			rect(72, 93, 115, 101, 5)
+			print(typestr, 94 - (#typestr * 2), 95, 11)
+		end
 
 		-- BOTTOM ACTION / LEGEND BAR (MATHEMATICALLY CENTERED)
 		rectfill(0, 113, 127, 127, 1)
@@ -418,7 +596,7 @@ function classic_draw()
 		draw_action_btn(44, 116, "o", "BBS", 8)
 		draw_action_btn(80, 116, "<>", "MOVE", 10)
 
-	elseif not bbs_custom_mode then
+	elseif not bbs_custom_mode and not bbs_search_mode then
 		-- BBS STORE VIEW
 		rectfill(0, 0, 127, 10, 1)
 		line(0, 11, 127, 11, 11)
@@ -439,7 +617,11 @@ function classic_draw()
 		print("BBS STORE", 77, 15, 0)
 
 		-- PROMPT BANNER
-		print("PRESS [O] TO SWITCH", 24, 25, 10)
+		if bbs_search_active then
+			print("SEARCH: " .. sub(bbs_search_label, 1, 16), 12, 25, 11)
+		else
+			print("PRESS [O] TO SWITCH", 24, 25, 10)
+		end
 
 		-- CRT CATALOG FRAME
 		rectfill(6, 30, 121, 82, 0)
@@ -447,16 +629,26 @@ function classic_draw()
 
 		-- Scrollbar Track
 		line(119, 31, 119, 81, 1)
-		local total_items = #bbs_items + 1
+		local total_items = #bbs_items + 2
 		local bar_h = 10
-		local bar_y = 31 + ((bbs_idx - 1) / total_items) * (50 - bar_h)
+		local bar_y = 31 + ((bbs_idx - 1) / max(1, total_items - 1)) * (50 - bar_h)
 		rectfill(118, bar_y, 120, bar_y + bar_h, 6)
 
 		for i = 1, 5 do
 			local cur = bbs_scroll + i
 			local y = 32 + (i - 1) * 10
-			if cur <= #bbs_items then
-				local item = bbs_items[cur]
+			if cur == 1 then
+				local label = bbs_search_active and "[X CLEAR SEARCH]" or "[? SEARCH BBS]"
+				if cur == bbs_idx then
+					rectfill(8, y - 1, 116, y + 8, 1)
+					rect(8, y - 1, 116, y + 8, 11)
+					print(">", 10, y + 1, 10)
+					print(label, 17, y + 1, 11)
+				else
+					print(label, 17, y + 1, 12)
+				end
+			elseif cur >= 2 and cur <= #bbs_items + 1 then
+				local item = bbs_items[cur - 1]
 				if cur == bbs_idx then
 					rectfill(8, y - 1, 116, y + 8, 1)
 					rect(8, y - 1, 116, y + 8, 12)
@@ -490,8 +682,18 @@ function classic_draw()
 		rectfill(6, 84, 121, 110, 0)
 		rect(6, 84, 121, 110, 1)
 
-		if bbs_idx <= #bbs_items then
-			local item = bbs_items[bbs_idx]
+		if bbs_idx == 1 then
+			print("LEXALOFFLE LIVE SEARCH", 10, 87, 11)
+			print(bbs_search_active and "RESET TO FEATURED LIST" or "FIND GAMES BY TITLE", 10, 95, 6)
+			if bbs_status ~= "" then
+				rectfill(8, 102, 119, 109, 1)
+				local st_x = 64 - (#bbs_status * 2)
+				print(bbs_status, st_x, 103, 10)
+			else
+				print("PRESS [X] TO CONTINUE", 22, 103, 12)
+			end
+		elseif bbs_idx >= 2 and bbs_idx <= #bbs_items + 1 then
+			local item = bbs_items[bbs_idx - 1]
 			print("BY   : " .. sub(item.author, 1, 13), 10, 87, 7)
 			print("GENRE: " .. sub(item.cat, 1, 13), 10, 95, 6)
 			if bbs_status ~= "" then
@@ -516,6 +718,57 @@ function classic_draw()
 		draw_action_btn(44, 116, "o", "BACK", 8)
 		draw_action_btn(84, 116, "^v", "MOVE", 10)
 
+	elseif bbs_search_mode then
+		-- LIVE SEARCH KEYPAD VIEW
+		rectfill(0, 0, 127, 10, 1)
+		line(0, 11, 127, 11, 11)
+		print("SEARCH LEXALOFFLE", 30, 3, 11)
+
+		-- Input Box Frame
+		rectfill(8, 18, 119, 56, 0)
+		rect(8, 18, 119, 56, 11)
+		rect(9, 19, 118, 55, 1)
+
+		print("Q: " .. bbs_search_query, 14, 34, 7)
+
+		if t % 30 < 15 then
+			local cx = 26 + (bbs_search_pos - 1) * 4
+			line(cx, 41, cx + 3, 41, 10)
+		end
+
+		-- Character Roller Wheel
+		local cur_char = sub(bbs_search_query, bbs_search_pos, bbs_search_pos)
+		local idx = get_char_idx_in(search_charset, cur_char)
+		local prev_idx = idx - 1
+		if prev_idx < 1 then prev_idx = #search_charset end
+		local next_idx = (idx % #search_charset) + 1
+
+		local pc_ch = sub(search_charset, prev_idx, prev_idx)
+		local nc_ch = sub(search_charset, next_idx, next_idx)
+		print(pc_ch == " " and "_" or pc_ch, 108, 26, 5)
+		rect(106, 32, 114, 40, 11)
+		print(cur_char == " " and "_" or cur_char, 108, 34, 10)
+		print(nc_ch == " " and "_" or nc_ch, 108, 42, 5)
+
+		-- Instructions Card
+		rectfill(8, 60, 119, 108, 0)
+		rect(8, 60, 119, 108, 1)
+		print("[^v]  CHANGE LETTER", 12, 64, 7)
+		print("[<>]  MOVE / ADD LETTER", 12, 74, 7)
+		print("[X]   SEARCH ONLINE", 12, 86, 11)
+		print("[O]   CANCEL / RETURN", 12, 96, 8)
+
+		if bbs_status ~= "" then
+			rectfill(8, 100, 119, 107, 8)
+			local st_x = 64 - (#bbs_status * 2)
+			print(bbs_status, st_x, 101, 7)
+		end
+
+		rectfill(0, 113, 127, 127, 1)
+		line(0, 112, 127, 112, 11)
+		draw_action_btn(16, 116, "x", "FIND", 11)
+		draw_action_btn(70, 116, "o", "BACK", 8)
+
 	else
 		-- CUSTOM ID ENTRY VIEW
 		rectfill(0, 0, 127, 10, 1)
@@ -538,7 +791,7 @@ function classic_draw()
 
 		-- Character Roller Wheel
 		local cur_char = sub(bbs_custom_id, bbs_custom_pos, bbs_custom_pos)
-		local idx = get_char_idx(cur_char)
+		local idx = get_char_idx_in(charset, cur_char)
 		local prev_idx = idx - 1
 		if prev_idx < 1 then prev_idx = #charset end
 		local next_idx = (idx % #charset) + 1

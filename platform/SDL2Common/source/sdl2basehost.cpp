@@ -68,13 +68,167 @@ int joystickCount = 0;
 bool audioInitialized = false;
 
 
-void postFlipFunction(){
+static void drawArcadeBezelOnSurface(SDL_Surface* surf, const SDL_Rect& dest) {
+    if (!surf) return;
+    uint32_t bgDark    = SDL_MapRGB(surf->format, 9, 11, 20);
+    uint32_t panelBg   = SDL_MapRGB(surf->format, 16, 21, 38);
+    uint32_t borderDim = SDL_MapRGB(surf->format, 29, 43, 83);
+    uint32_t accent    = SDL_MapRGB(surf->format, 41, 173, 255);
+    uint32_t innerBlk  = SDL_MapRGB(surf->format, 0, 0, 0);
+    uint32_t rainbow[5] = {
+        SDL_MapRGB(surf->format, 255, 0, 77),
+        SDL_MapRGB(surf->format, 255, 163, 0),
+        SDL_MapRGB(surf->format, 255, 236, 39),
+        SDL_MapRGB(surf->format, 0, 228, 54),
+        SDL_MapRGB(surf->format, 41, 173, 255)
+    };
+
+    SDL_FillRect(surf, NULL, bgDark);
+
+    // Draw cabinet flank panels if pillarbox margins exist
+    if (dest.x >= 48) {
+        int pad = 20;
+        int leftW = dest.x - pad * 2;
+        if (leftW > 16) {
+            SDL_Rect lPanel = { pad, pad, leftW, surf->h - pad * 2 };
+            SDL_FillRect(surf, &lPanel, panelBg);
+            SDL_Rect lTop = { pad, pad, leftW, 2 };
+            SDL_Rect lBot = { pad, surf->h - pad - 2, leftW, 2 };
+            SDL_Rect lLft = { pad, pad, 2, surf->h - pad * 2 };
+            SDL_Rect lRgt = { pad + leftW - 2, pad, 2, surf->h - pad * 2 };
+            SDL_FillRect(surf, &lTop, borderDim);
+            SDL_FillRect(surf, &lBot, borderDim);
+            SDL_FillRect(surf, &lLft, borderDim);
+            SDL_FillRect(surf, &lRgt, borderDim);
+
+            // PICO-8 5-color rainbow vertical stripe near viewport edge
+            int stripeX = pad + leftW - 14;
+            int stripeH = (surf->h - pad * 4) / 5;
+            for (int i = 0; i < 5; i++) {
+                SDL_Rect s = { stripeX, pad * 2 + i * stripeH, 6, stripeH - 4 };
+                SDL_FillRect(surf, &s, rainbow[i]);
+            }
+        }
+
+        int rightX = dest.x + dest.w + pad;
+        int rightW = surf->w - rightX - pad;
+        if (rightW > 16) {
+            SDL_Rect rPanel = { rightX, pad, rightW, surf->h - pad * 2 };
+            SDL_FillRect(surf, &rPanel, panelBg);
+            SDL_Rect rTop = { rightX, pad, rightW, 2 };
+            SDL_Rect rBot = { rightX, surf->h - pad - 2, rightW, 2 };
+            SDL_Rect rLft = { rightX, pad, 2, surf->h - pad * 2 };
+            SDL_Rect rRgt = { rightX + rightW - 2, pad, 2, surf->h - pad * 2 };
+            SDL_FillRect(surf, &rTop, borderDim);
+            SDL_FillRect(surf, &rBot, borderDim);
+            SDL_FillRect(surf, &rLft, borderDim);
+            SDL_FillRect(surf, &rRgt, borderDim);
+
+            // Symmetrical rainbow stripe on right flank
+            int stripeX = rightX + 8;
+            int stripeH = (surf->h - pad * 4) / 5;
+            for (int i = 0; i < 5; i++) {
+                SDL_Rect s = { stripeX, pad * 2 + i * stripeH, 6, stripeH - 4 };
+                SDL_FillRect(surf, &s, rainbow[i]);
+            }
+        }
+    }
+
+    // Crisp arcade monitor frame around the 128x128 scaled viewport
+    if (dest.x >= 8 && dest.y >= 8) {
+        SDL_Rect outerFrame = { dest.x - 8, dest.y - 8, dest.w + 16, dest.h + 16 };
+        SDL_Rect midFrame   = { dest.x - 4, dest.y - 4, dest.w + 8,  dest.h + 8  };
+        SDL_Rect innerFrame = { dest.x - 2, dest.y - 2, dest.w + 4,  dest.h + 4  };
+        SDL_FillRect(surf, &outerFrame, borderDim);
+        SDL_FillRect(surf, &midFrame,   accent);
+        SDL_FillRect(surf, &innerFrame, innerBlk);
+    }
+}
+
+static void drawArcadeBezelOnRenderer(SDL_Renderer* ren, int winW, int winH, const SDL_Rect& dest) {
+    if (!ren) return;
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+    SDL_SetRenderDrawColor(ren, 9, 11, 20, 255);
+    SDL_RenderClear(ren);
+
+    const uint8_t rainbowRGB[5][3] = {
+        {255, 0, 77},
+        {255, 163, 0},
+        {255, 236, 39},
+        {0, 228, 54},
+        {41, 173, 255}
+    };
+
+    if (dest.x >= 40) {
+        int pad = 16;
+        int leftW = dest.x - pad * 2;
+        if (leftW > 12) {
+            SDL_Rect lPanel = { pad, pad, leftW, winH - pad * 2 };
+            SDL_SetRenderDrawColor(ren, 16, 21, 38, 255);
+            SDL_RenderFillRect(ren, &lPanel);
+            SDL_SetRenderDrawColor(ren, 29, 43, 83, 255);
+            SDL_RenderDrawRect(ren, &lPanel);
+
+            int stripeX = pad + leftW - 12;
+            int stripeH = (winH - pad * 4) / 5;
+            for (int i = 0; i < 5; i++) {
+                SDL_Rect s = { stripeX, pad * 2 + i * stripeH, 5, stripeH - 4 };
+                SDL_SetRenderDrawColor(ren, rainbowRGB[i][0], rainbowRGB[i][1], rainbowRGB[i][2], 255);
+                SDL_RenderFillRect(ren, &s);
+            }
+        }
+        int rightX = dest.x + dest.w + pad;
+        int rightW = winW - rightX - pad;
+        if (rightW > 12) {
+            SDL_Rect rPanel = { rightX, pad, rightW, winH - pad * 2 };
+            SDL_SetRenderDrawColor(ren, 16, 21, 38, 255);
+            SDL_RenderFillRect(ren, &rPanel);
+            SDL_SetRenderDrawColor(ren, 29, 43, 83, 255);
+            SDL_RenderDrawRect(ren, &rPanel);
+
+            int stripeX = rightX + 7;
+            int stripeH = (winH - pad * 4) / 5;
+            for (int i = 0; i < 5; i++) {
+                SDL_Rect s = { stripeX, pad * 2 + i * stripeH, 5, stripeH - 4 };
+                SDL_SetRenderDrawColor(ren, rainbowRGB[i][0], rainbowRGB[i][1], rainbowRGB[i][2], 255);
+                SDL_RenderFillRect(ren, &s);
+            }
+        }
+    }
+
+    if (dest.x >= 6 && dest.y >= 6) {
+        SDL_Rect outerFrame = { dest.x - 6, dest.y - 6, dest.w + 12, dest.h + 12 };
+        SDL_Rect midFrame   = { dest.x - 3, dest.y - 3, dest.w + 6,  dest.h + 6  };
+        SDL_Rect innerFrame = { dest.x - 1, dest.y - 1, dest.w + 2,  dest.h + 2  };
+        SDL_SetRenderDrawColor(ren, 29, 43, 83, 255);
+        SDL_RenderFillRect(ren, &outerFrame);
+        SDL_SetRenderDrawColor(ren, 41, 173, 255, 255);
+        SDL_RenderFillRect(ren, &midFrame);
+        SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+        SDL_RenderFillRect(ren, &innerFrame);
+    }
+}
+
+void postFlipFunction(DisplayFilterOption activeFilter){
     // We're done rendering, so we end the frame here.
     SDL_UnlockTexture(texture);
     if (textureAngle == 0 && flip == SDL_FLIP_NONE) {
         SDL_RenderCopy(renderer, texture, &SrcR, &DestR);
     } else {
         SDL_RenderCopyEx(renderer, texture, &SrcR, &DestR, textureAngle, NULL, flip);
+    }
+
+    // Subtle CRT scanlines overlay on Desktop SDL2 renderer
+    if ((activeFilter == FilterCrtScanlines || activeFilter == FilterBezelAndCrt) && DestR.w > 0 && DestR.h > 0) {
+        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 68);
+        int scaleYInt = std::max(1, DestR.h / PicoScreenHeight);
+        int step = (scaleYInt >= 4) ? scaleYInt : 2;
+        int startOff = (scaleYInt >= 4) ? (scaleYInt - 1) : 1;
+        for (int dy = startOff; dy < DestR.h; dy += step) {
+            SDL_RenderDrawLine(renderer, DestR.x, DestR.y + dy, DestR.x + DestR.w - 1, DestR.y + dy);
+        }
+        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
     }
 
     SDL_RenderPresent(renderer);
@@ -292,6 +446,11 @@ void Host::setTargetFps(int targetFps){
 }
 
 void Host::changeStretch(){
+    if (filterKeyPressed) {
+        displayFilter = (DisplayFilterOption)(((int)displayFilter + 1) % 4);
+        saveSettingsIni();
+    }
+
     if (stretchKeyPressed && resizekey == YesResize) {
         StretchOption newStretch = stretch;
 
@@ -385,6 +544,9 @@ void Host::waitForTargetFps(){
 
 
 void Host::drawFrame(uint8_t* picoFb, uint8_t* screenPaletteMap, uint8_t drawMode){
+    bool bezelEnabled = (displayFilter == FilterArcadeBezel || displayFilter == FilterBezelAndCrt);
+    bool crtEnabled   = (displayFilter == FilterCrtScanlines || displayFilter == FilterBezelAndCrt);
+
 #if defined(__PS4__) || defined(__ORBIS__)
     // Fast direct-to-window-surface scanline scaler for PS4:
     // Bypasses OpenOrbis SDL2's unoptimized (-O0) SW_RenderCopyEx / SDLgfx_rotateSurface
@@ -392,14 +554,21 @@ void Host::drawFrame(uint8_t* picoFb, uint8_t* screenPaletteMap, uint8_t drawMod
     SDL_Surface* winSurface = SDL_GetWindowSurface(window);
     if (winSurface && winSurface->pixels && DestR.w > 0 && DestR.h > 0) {
         static SDL_Rect prevDestR = {0, 0, 0, 0};
+        static DisplayFilterOption prevFilter = (DisplayFilterOption)-1;
         static int clearFrames = 2;
         if (prevDestR.x != DestR.x || prevDestR.y != DestR.y ||
-            prevDestR.w != DestR.w || prevDestR.h != DestR.h) {
+            prevDestR.w != DestR.w || prevDestR.h != DestR.h ||
+            prevFilter != displayFilter) {
             prevDestR = DestR;
+            prevFilter = displayFilter;
             clearFrames = 2;
         }
         if (clearFrames > 0) {
-            SDL_FillRect(winSurface, NULL, 0);
+            if (bezelEnabled) {
+                drawArcadeBezelOnSurface(winSurface, DestR);
+            } else {
+                SDL_FillRect(winSurface, NULL, 0);
+            }
             clearFrames--;
         }
 
@@ -459,23 +628,45 @@ void Host::drawFrame(uint8_t* picoFb, uint8_t* screenPaletteMap, uint8_t drawMod
 
         // Scale 128 rows to DestR.h: only 128 unique scanlines are computed;
         // duplicate rows are memcpy'd directly from the L1-cached previous scanline.
+        // Optional CRT scanline darkens 1 row per integer virtual pixel at ~75% brightness.
         int prevSy = -1;
         uint32_t* prevDstRow = nullptr;
+        static uint32_t darkRowBuf[2048];
+        bool darkRowReady = false;
+        int scaleYInt = std::max(1, dstH / PicoScreenHeight);
         uint8_t* dstBase = (uint8_t*)winSurface->pixels + DestR.y * winSurface->pitch + DestR.x * sizeof(uint32_t);
         size_t rowBytes = (size_t)dstW * sizeof(uint32_t);
 
         for (int dy = 0; dy < dstH; dy++) {
             int sy = (dy * PicoScreenHeight) / DestR.h;
             uint32_t* dstRow = (uint32_t*)(dstBase + dy * winSurface->pitch);
-            if (sy == prevSy && prevDstRow != nullptr) {
-                memcpy(dstRow, prevDstRow, rowBytes);
-            } else {
+            bool isScanline = crtEnabled && (scaleYInt >= 4 ? ((dy % scaleYInt) == scaleYInt - 1) : ((dy & 1) == 1));
+
+            if (sy != prevSy || prevDstRow == nullptr) {
                 const uint32_t* srcRow = &src128[sy * PicoScreenWidth];
                 for (int dx = 0; dx < dstW; dx++) {
                     dstRow[dx] = srcRow[srcXTable[dx]];
                 }
                 prevSy = sy;
                 prevDstRow = dstRow;
+                darkRowReady = false;
+                if (isScanline) {
+                    for (int dx = 0; dx < dstW; dx++) {
+                        uint32_t c = dstRow[dx];
+                        dstRow[dx] = (c & 0xFF000000u) | (((c & 0x00FEFEFEu) >> 1) + ((c & 0x00FCFCFCu) >> 2));
+                    }
+                }
+            } else if (isScanline) {
+                if (!darkRowReady) {
+                    for (int dx = 0; dx < dstW; dx++) {
+                        uint32_t c = prevDstRow[dx];
+                        darkRowBuf[dx] = (c & 0xFF000000u) | (((c & 0x00FEFEFEu) >> 1) + ((c & 0x00FCFCFCu) >> 2));
+                    }
+                    darkRowReady = true;
+                }
+                memcpy(dstRow, darkRowBuf, rowBytes);
+            } else {
+                memcpy(dstRow, prevDstRow, rowBytes);
             }
         }
 
@@ -484,9 +675,13 @@ void Host::drawFrame(uint8_t* picoFb, uint8_t* screenPaletteMap, uint8_t drawMod
     }
 #endif
 
-    //clear screen to all black
-    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
-    SDL_RenderClear(renderer);
+    // Clear screen / draw arcade bezel on Desktop SDL2 renderer
+    if (bezelEnabled) {
+        drawArcadeBezelOnRenderer(renderer, _windowWidth, _windowHeight, DestR);
+    } else {
+        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
+        SDL_RenderClear(renderer);
+    }
 
     SDL_LockTexture(texture, NULL, &pixels, &pitch);
 
@@ -574,7 +769,7 @@ void Host::drawFrame(uint8_t* picoFb, uint8_t* screenPaletteMap, uint8_t drawMod
     }
     
 
-    postFlipFunction();
+    postFlipFunction(displayFilter);
 }
 
 bool Host::shouldFillAudioBuff(){

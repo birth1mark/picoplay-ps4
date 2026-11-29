@@ -17,6 +17,8 @@ using namespace std;
 //ATTN: none of these statics are thread safe
 static uint8_t stubCurrKDown;
 static uint8_t stubCurrKHeld;
+static uint8_t stubCurrKDownP2 = 0;
+static uint8_t stubCurrKHeldP2 = 0;
 static int16_t stubMouseX = 0;
 static int16_t stubMouseY = 0;
 static uint8_t stubMouseBtn = 0;
@@ -25,9 +27,16 @@ static std::string stubCurrKBkey = "";
 static std::map<std::string, std::string> stubCartDataStorage;
 
 
-Host::Host(int windowWidth, int windowHeight) { }
+Host::Host(int windowWidth, int windowHeight) {
+    _logFilePrefix = "/tmp/picoplay_test/";
+}
+Host::~Host() { }
 StubHost::StubHost() {
     stubCartDataStorage.clear();
+    stubCurrKDown = 0;
+    stubCurrKHeld = 0;
+    stubCurrKDownP2 = 0;
+    stubCurrKHeldP2 = 0;
     stubMouseX = 0;
     stubMouseY = 0;
     stubMouseBtn = 0;
@@ -54,9 +63,11 @@ void Host::forceStretch(StretchOption newStretch) {
     
 }
 
-void StubHost::stubInput(uint8_t kdown, uint8_t kheld) {
+void StubHost::stubInput(uint8_t kdown, uint8_t kheld, uint8_t kdownP2, uint8_t kheldP2) {
     stubCurrKDown = kdown;
     stubCurrKHeld = kheld;
+    stubCurrKDownP2 = kdownP2;
+    stubCurrKHeldP2 = kheldP2;
 }
 
 void StubHost::stubMouse(int16_t x, int16_t y, uint8_t btn) {
@@ -66,7 +77,7 @@ void StubHost::stubMouse(int16_t x, int16_t y, uint8_t btn) {
 }
 
 InputState_t Host::scanInput(){
-    return InputState_t {stubCurrKDown, stubCurrKHeld, stubMouseX, stubMouseY, stubMouseBtn, stubCurrKBdown, stubCurrKBkey};
+    return InputState_t {stubCurrKDown, stubCurrKHeld, stubMouseX, stubMouseY, stubMouseBtn, stubCurrKBdown, stubCurrKBkey, stubCurrKDownP2, stubCurrKHeldP2};
 }
 
 bool Host::shouldQuit() {

@@ -57,9 +57,18 @@ enum BgColorOption {
   White
 };
 
+enum DisplayFilterOption {
+  FilterClean = 0,
+  FilterCrtScanlines = 1,
+  FilterArcadeBezel = 2,
+  FilterBezelAndCrt = 3
+};
+
 class Host {
     uint8_t currKDown;
     uint8_t currKHeld;
+    uint8_t currKDownP2 = 0;
+    uint8_t currKHeldP2 = 0;
 	
     bool currKBDown = false;
     std::string currKBKey = "";
@@ -67,6 +76,7 @@ class Host {
     bool lDown = false;
     bool rDown = false;
     bool stretchKeyPressed = false;
+    bool filterKeyPressed = false;
 	
 	
 	//settings
@@ -78,6 +88,7 @@ class Host {
     ResizekeyOption resizekey = YesResize;
     MenuStyleOption menustyle = Classic;
     BgColorOption bgcolor = Gray;
+    DisplayFilterOption displayFilter = FilterArcadeBezel;
 	
     float scaleX = 1.0;
     float scaleY = 1.0;
@@ -151,6 +162,8 @@ class Host {
     //settings
     int getSetting(std::string sname);
     void setSetting(std::string sname, int sdata);
+    void saveSettingsNow() { saveSettingsIni(); }
+    std::string getSettingsPrefix() const { return _logFilePrefix; }
 
     Color* GetPaletteColors();
 

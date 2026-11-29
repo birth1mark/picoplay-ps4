@@ -81,6 +81,11 @@ Host::Host(int windowWidth, int windowHeight)
     if (stat(cartsdir.c_str(), &st) == -1) {
         mkdir(cartsdir.c_str(), 0777);
     }
+
+    string statesdir = _desktopSdl2SettingsPrefix + "states";
+    if (stat(statesdir.c_str(), &st) == -1) {
+        mkdir(statesdir.c_str(), 0777);
+    }
 	
 	#if KB_ENABLED
 	SDL_StartTextInput();
@@ -106,7 +111,10 @@ Host::Host(int windowWidth, int windowHeight)
 InputState_t Host::scanInput(){
     currKDown = 0;
     uint8_t kUp = 0;
+    currKDownP2 = 0;
+    uint8_t kUpP2 = 0;
     stretchKeyPressed = false;
+    filterKeyPressed = false;
 
     currKBDown = false;
 	currKBKey = "";
@@ -151,9 +159,15 @@ InputState_t Host::scanInput(){
                     case SDLK_c:     currKDown |= P8_KEY_O; break;
                     case SDLK_r:     stretchKeyPressed = true; break;
                     case SDLK_F2:    currKDown |= P8_KEY_7; break;
+                    case SDLK_F3:    filterKeyPressed = true; break;
 
-                    //case SDLK_F2:    currKBKey = "F2"; currKBDown = true; break;
-                    //case SDLK_F4:    currKBKey = "F4"; currKBDown = true; break;
+                    // Player 2 Desktop controls (ESDF / Tab+Q or IJKL / U+O)
+                    case SDLK_j:     currKDownP2 |= P8_KEY_LEFT; break;
+                    case SDLK_l:     currKDownP2 |= P8_KEY_RIGHT; break;
+                    case SDLK_i:     currKDownP2 |= P8_KEY_UP; break;
+                    case SDLK_k:     currKDownP2 |= P8_KEY_DOWN; break;
+                    case SDLK_u:     currKDownP2 |= P8_KEY_O; break;
+                    case SDLK_o:     currKDownP2 |= P8_KEY_X; break;
                 }
                 break;
             
@@ -169,6 +183,13 @@ InputState_t Host::scanInput(){
                     case SDLK_z:     kUp |= P8_KEY_O; break;
                     case SDLK_x:     kUp |= P8_KEY_X; break;
                     case SDLK_c:     kUp |= P8_KEY_O; break;
+
+                    case SDLK_j:     kUpP2 |= P8_KEY_LEFT; break;
+                    case SDLK_l:     kUpP2 |= P8_KEY_RIGHT; break;
+                    case SDLK_i:     kUpP2 |= P8_KEY_UP; break;
+                    case SDLK_k:     kUpP2 |= P8_KEY_DOWN; break;
+                    case SDLK_u:     kUpP2 |= P8_KEY_O; break;
+                    case SDLK_o:     kUpP2 |= P8_KEY_X; break;
                 }
                 break;
 
@@ -205,7 +226,10 @@ InputState_t Host::scanInput(){
     }
 
     currKHeld |= currKDown;
-    currKHeld ^= kUp;
+    currKHeld &= ~kUp;
+
+    currKHeldP2 |= currKDownP2;
+    currKHeldP2 &= ~kUpP2;
     
     return InputState_t {
         currKDown,
@@ -214,7 +238,9 @@ InputState_t Host::scanInput(){
         (int16_t)mouseY,
         picoMouseState,
 		currKBDown,
-		currKBKey
+		currKBKey,
+        currKDownP2,
+        currKHeldP2
     };
 }
 

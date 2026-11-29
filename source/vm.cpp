@@ -8,8 +8,10 @@
 #include <string.h>
 #include <sstream>
 #include <iostream>
+#include <fstream>
 #include <iomanip>
 #include <ctime>
+#include <sys/stat.h>
 
 #include "vm.h"
 #include "graphics.h"
@@ -53,14 +55,22 @@ bool _initializeLuaState(lua_State* luaState) {
     lua_register(luaState, "__pwd", pwd);
     lua_register(luaState, "__refreshcarts", refreshcarts);
     lua_register(luaState, "__bbs_listfeatured", bbs_listfeatured);
+    lua_register(luaState, "__bbs_search", bbs_search);
     lua_register(luaState, "__bbs_download", bbs_download);
     lua_register(luaState, "__bbs_isdownloaded", bbs_isdownloaded);
+    lua_register(luaState, "__fav_list", fav_list);
+    lua_register(luaState, "__fav_toggle", fav_toggle);
     lua_register(luaState, "__getbioserror", getbioserror);
     lua_register(luaState, "__loaddefaultcart", loaddefaultcart);
     lua_register(luaState, "__loadsettingscart", loadsettingscart);
     lua_register(luaState, "__togglepausemenu", togglepausemenu);
     lua_register(luaState, "__ispaused", ispaused);
     lua_register(luaState, "__resetcart", resetcart);
+    lua_register(luaState, "__quicksave", quicksave);
+    lua_register(luaState, "__quickload", quickload);
+    lua_register(luaState, "__hasquickstate", hasquickstate);
+    lua_register(luaState, "__cycledisplayfilter", cycledisplayfilter);
+    lua_register(luaState, "__displayfilterlabel", displayfilterlabel);
     lua_register(luaState, "__load", load);
 	
     //settings
@@ -171,22 +181,21 @@ bool _initializeLuaState(lua_State* luaState) {
         return false;
     }
 
-    // Push the eris.init_persist_all function on the top of the lua stack (or nil if it doesn't exist)
-    // we call this function to establish the default global state of things not to save in the save state
-    // needs to be called after globals are loaded but before the cart is run, or _init is called
-    //TODO: move these calls to the glue code?
-    // lua_getglobal(luaState, "eris");
-	// lua_getfield(luaState, -1, "init_persist_all");
-
-    // if (lua_pcall(luaState, 0, 0, 0)){
-    //     Logger_Write("Error setting up lua persistence: %s\n", lua_tostring(luaState, -1));
-    //     lua_pop(luaState, 1);
-    //     return false;
-    // }
-
-    // //pop the eris.init_persist_all fuction off the stack now that we're done with it
-    // lua_pop(luaState, 1);
-
+    // Establish Eris permanent table for C functions & BIOS globals so save states
+    // only serialize active cart state (__z8_loop + __cart_sandbox).
+    lua_getglobal(luaState, "eris");
+    if (lua_istable(luaState, -1)) {
+        lua_getfield(luaState, -1, "init_persist_all");
+        if (lua_isfunction(luaState, -1)) {
+            if (lua_pcall(luaState, 0, 0, 0) != LUA_OK) {
+                Logger_Write("Error setting up lua persistence: %s\n", lua_tostring(luaState, -1));
+                lua_pop(luaState, 1);
+            }
+        } else {
+            lua_pop(luaState, 1);
+        }
+    }
+    lua_pop(luaState, 1);
 
     return true;
 }
@@ -890,6 +899,61 @@ vector<BBSCartItem> Vm::GetBBSFeaturedCarts() {
     return BBSClient::GetFeaturedCarts(_host->getCartDirectory());
 }
 
+vector<BBSCartItem> Vm::SearchBBSCarts(string query) {
+    if (!_host) return {};
+    return BBSClient::SearchCarts(query, _host->getCartDirectory());
+}
+
+static std::string extractCartBaseName(const std::string& path) {
+    size_t pos = path.find_last_of("/\\");
+    return (pos == std::string::npos) ? path : path.substr(pos + 1);
+}
+
+vector<string> Vm::GetFavorites() {
+    vector<string> favs;
+    if (!_host) return favs;
+    std::string favPath = _host->getSettingsPrefix() + "favorites.txt";
+    std::ifstream in(favPath);
+    if (!in.is_open()) return favs;
+    std::string line;
+    while (std::getline(in, line)) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == '\n' || line.back() == ' ')) {
+            line.pop_back();
+        }
+        if (!line.empty()) {
+            favs.push_back(line);
+        }
+    }
+    return favs;
+}
+
+bool Vm::ToggleFavorite(string cartPath) {
+    if (!_host || cartPath.empty()) return false;
+    std::string base = extractCartBaseName(cartPath);
+    if (base.empty()) return false;
+
+    vector<string> favs = GetFavorites();
+    auto it = std::find(favs.begin(), favs.end(), base);
+    bool isNowFav = false;
+    if (it != favs.end()) {
+        favs.erase(it);
+        isNowFav = false;
+    } else {
+        favs.push_back(base);
+        isNowFav = true;
+    }
+
+    std::string favPath = _host->getSettingsPrefix() + "favorites.txt";
+    std::ofstream out(favPath, std::ios::trunc);
+    if (out.is_open()) {
+        for (const auto& f : favs) {
+            out << f << "\n";
+        }
+        out.close();
+    }
+    return isNowFav;
+}
+
 void Vm::RefreshCartList() {
     if (_host) {
         SetCartList(_host->listcarts());
@@ -1247,7 +1311,7 @@ void Vm::update_buttons() {
         return;
     }
     
-    _input->SetState(inputState.KDown, inputState.KHeld);
+    _input->SetState(inputState.KDown, inputState.KHeld, inputState.KDownP2, inputState.KHeldP2);
     if (_memory->drawState.devkitMode) {
         _input->SetMouse(inputState.mouseX, inputState.mouseY, inputState.mouseBtnState);
         _input->SetKeyboard(inputState.KBdown,inputState.KBkey);
@@ -1558,5 +1622,190 @@ void Vm::deserializeLuaState(const char* src, size_t len) {
 		return;
 	}
 	lua_pop(_luaState, 1);
+}
+
+bool Vm::IsSystemCart() {
+    if (!_loadedCart) return true;
+    const std::string& p = _loadedCart->FullCartPath;
+    return p.empty() || p == DefaultCartName || p == SettingsCartName;
+}
+
+std::string Vm::getQuickStatePath() {
+    if (!_host || IsSystemCart()) return "";
+    std::string full = _loadedCart->FullCartPath;
+    size_t pos = full.find_last_of("/\\");
+    std::string base = (pos == std::string::npos) ? full : full.substr(pos + 1);
+    std::string safe;
+    for (char c : base) {
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+            (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-') {
+            safe += c;
+        } else {
+            safe += '_';
+        }
+    }
+    if (safe.empty()) return "";
+    std::string dir = _host->getSettingsPrefix() + "states";
+    struct stat st = {0};
+    if (stat(dir.c_str(), &st) == -1) {
+        mkdir(dir.c_str(), 0777);
+    }
+    return dir + "/" + safe + ".p8state";
+}
+
+bool Vm::HasQuickState() {
+    std::string path = getQuickStatePath();
+    if (path.empty()) return false;
+    struct stat st = {0};
+    return (stat(path.c_str(), &st) == 0 && st.st_size > 16);
+}
+
+bool Vm::SaveQuickState() {
+    std::string path = getQuickStatePath();
+    if (path.empty() || !_luaState || !_memory || !_audio) return false;
+
+    lua_getglobal(_luaState, "eris");
+    if (!lua_istable(_luaState, -1)) {
+        lua_pop(_luaState, 1);
+        return false;
+    }
+    lua_getfield(_luaState, -1, "persist_cart_state");
+    if (!lua_isfunction(_luaState, -1)) {
+        lua_pop(_luaState, 2);
+        return false;
+    }
+    if (lua_pcall(_luaState, 0, 1, 0) != LUA_OK) {
+        Logger_Write("QuickSave eris persist error: %s\n", lua_tostring(_luaState, -1));
+        lua_pop(_luaState, 2);
+        return false;
+    }
+
+    if (!lua_isstring(_luaState, -1)) {
+        lua_pop(_luaState, 2);
+        return false;
+    }
+
+    size_t luaLen = 0;
+    const char* luaData = lua_tolstring(_luaState, -1, &luaLen);
+    if (!luaData || luaLen == 0) {
+        lua_pop(_luaState, 2);
+        return false;
+    }
+
+    // Build clean PicoRam snapshot (restore in-game drawState/hwState if paused)
+    PicoRam ramSnapshot;
+    memcpy(ramSnapshot.data, _memory->data, sizeof(PicoRam));
+    if (_pauseMenu) {
+        memcpy(&ramSnapshot.drawState, _drawStateCopy, 64);
+        ramSnapshot.hwState = _hwStateCopy;
+    }
+
+    audioState_t audioSnapshot = *_audio->getAudioState();
+
+    std::string tmpPath = path + ".tmp";
+    std::ofstream out(tmpPath, std::ios::binary | std::ios::trunc);
+    if (!out.is_open()) {
+        Logger_Write("QuickSave failed to open %s\n", tmpPath.c_str());
+        lua_pop(_luaState, 2);
+        return false;
+    }
+
+    const char magic[4] = {'P', '8', 'S', 'T'};
+    uint32_t version = 1;
+    uint32_t frameCount = (uint32_t)_picoFrameCount;
+    uint32_t luaLen32 = (uint32_t)luaLen;
+
+    out.write(magic, 4);
+    out.write(reinterpret_cast<const char*>(&version), sizeof(version));
+    out.write(reinterpret_cast<const char*>(&frameCount), sizeof(frameCount));
+    out.write(reinterpret_cast<const char*>(ramSnapshot.data), sizeof(PicoRam));
+    out.write(reinterpret_cast<const char*>(&audioSnapshot), sizeof(audioState_t));
+    out.write(reinterpret_cast<const char*>(&luaLen32), sizeof(luaLen32));
+    out.write(luaData, (std::streamsize)luaLen);
+
+    bool ok = out.good();
+    out.close();
+    lua_pop(_luaState, 2);
+
+    if (ok) {
+        rename(tmpPath.c_str(), path.c_str());
+        Logger_Write("QuickSave written (%u bytes Lua state) -> %s\n", luaLen32, path.c_str());
+        return true;
+    } else {
+        remove(tmpPath.c_str());
+        return false;
+    }
+}
+
+bool Vm::LoadQuickState() {
+    std::string path = getQuickStatePath();
+    if (path.empty() || !_luaState || !_memory || !_audio) return false;
+
+    std::ifstream in(path, std::ios::binary);
+    if (!in.is_open()) return false;
+
+    char magic[4] = {0};
+    uint32_t version = 0;
+    uint32_t frameCount = 0;
+    PicoRam ramSnapshot;
+    audioState_t audioSnapshot;
+    uint32_t luaLen32 = 0;
+
+    in.read(magic, 4);
+    in.read(reinterpret_cast<char*>(&version), sizeof(version));
+    in.read(reinterpret_cast<char*>(&frameCount), sizeof(frameCount));
+    in.read(reinterpret_cast<char*>(ramSnapshot.data), sizeof(PicoRam));
+    in.read(reinterpret_cast<char*>(&audioSnapshot), sizeof(audioState_t));
+    in.read(reinterpret_cast<char*>(&luaLen32), sizeof(luaLen32));
+
+    if (!in.good() || memcmp(magic, "P8ST", 4) != 0 || version != 1 ||
+        luaLen32 == 0 || luaLen32 > (8 * 1024 * 1024)) {
+        Logger_Write("QuickLoad invalid state file: %s\n", path.c_str());
+        return false;
+    }
+
+    std::string luaBlob(luaLen32, '\0');
+    in.read(&luaBlob[0], (std::streamsize)luaLen32);
+    if (!in.good()) {
+        return false;
+    }
+    in.close();
+
+    // Restore Eris Lua state first; if it fails, leave RAM untouched
+    lua_getglobal(_luaState, "eris");
+    if (!lua_istable(_luaState, -1)) {
+        lua_pop(_luaState, 1);
+        return false;
+    }
+    lua_getfield(_luaState, -1, "restore_cart_state");
+    if (!lua_isfunction(_luaState, -1)) {
+        lua_pop(_luaState, 2);
+        return false;
+    }
+    lua_pushlstring(_luaState, luaBlob.data(), luaBlob.size());
+    if (lua_pcall(_luaState, 1, 1, 0) != LUA_OK) {
+        Logger_Write("QuickLoad eris restore error: %s\n", lua_tostring(_luaState, -1));
+        lua_pop(_luaState, 2);
+        return false;
+    }
+    bool restored = lua_toboolean(_luaState, -1) != 0;
+    lua_pop(_luaState, 2);
+    if (!restored) return false;
+
+    // Restore RAM, frame count, and audio state
+    _picoFrameCount = (int)frameCount;
+    memcpy(_memory->data, ramSnapshot.data, sizeof(PicoRam));
+    *_audio->getAudioState() = audioSnapshot;
+
+    // If loaded from inside the pause menu, update the saved draw/hw copies
+    // so togglePauseMenu() resumes directly into the loaded game state!
+    if (_pauseMenu) {
+        memcpy(_drawStateCopy, &_memory->drawState, 64);
+        _hwStateCopy = _memory->hwState;
+        _audio->setPaused(true);
+    }
+
+    Logger_Write("QuickLoad restored (%u bytes Lua state) <- %s\n", luaLen32, path.c_str());
+    return true;
 }
 

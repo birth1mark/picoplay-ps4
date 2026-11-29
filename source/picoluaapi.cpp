@@ -765,7 +765,7 @@ int fillp(lua_State *L) {
 int btn(lua_State *L){
     int numArgs = lua_gettop(L);
     if (numArgs == 0) {
-        uint8_t btnstate = _inputForLuaApi->btn();
+        uint16_t btnstate = _inputForLuaApi->btn();
 
         lua_pushnumber(L, btnstate);
     }
@@ -786,7 +786,7 @@ int btn(lua_State *L){
 int btnp(lua_State *L){
     int numArgs = lua_gettop(L);
     if (numArgs == 0) {
-        uint8_t btnpstate = _inputForLuaApi->btnp();
+        uint16_t btnpstate = _inputForLuaApi->btnp();
 
         lua_pushnumber(L, btnpstate);
     }
@@ -1429,8 +1429,7 @@ int refreshcarts(lua_State *L) {
     return 0;
 }
 
-int bbs_listfeatured(lua_State *L) {
-    vector<BBSCartItem> carts = _vmForLuaApi->GetBBSFeaturedCarts();
+static void pushBBSCartList(lua_State *L, const vector<BBSCartItem>& carts) {
     lua_createtable(L, (int)carts.size(), 0);
     int top = lua_gettop(L);
 
@@ -1460,7 +1459,41 @@ int bbs_listfeatured(lua_State *L) {
 
         lua_rawseti(L, top, (int)i + 1);
     }
+}
 
+int bbs_listfeatured(lua_State *L) {
+    vector<BBSCartItem> carts = _vmForLuaApi->GetBBSFeaturedCarts();
+    pushBBSCartList(L, carts);
+    return 1;
+}
+
+int bbs_search(lua_State *L) {
+    string query = "";
+    if (lua_gettop(L) >= 1 && lua_isstring(L, 1)) {
+        query = lua_tostring(L, 1);
+    }
+    vector<BBSCartItem> carts = _vmForLuaApi->SearchBBSCarts(query);
+    pushBBSCartList(L, carts);
+    return 1;
+}
+
+int fav_list(lua_State *L) {
+    vector<string> favs = _vmForLuaApi->GetFavorites();
+    lua_createtable(L, 0, (int)favs.size());
+    for (const auto& f : favs) {
+        lua_pushboolean(L, 1);
+        lua_setfield(L, -2, f.c_str());
+    }
+    return 1;
+}
+
+int fav_toggle(lua_State *L) {
+    bool res = false;
+    if (lua_gettop(L) >= 1 && lua_isstring(L, 1)) {
+        string cartPath = lua_tostring(L, 1);
+        res = _vmForLuaApi->ToggleFavorite(cartPath);
+    }
+    lua_pushboolean(L, res);
     return 1;
 }
 
@@ -1527,6 +1560,45 @@ int resetcart(lua_State *L) {
     _vmForLuaApi->QueueCartChange(_vmForLuaApi->CurrentCartFilename());
 
     return 0;
+}
+
+int quicksave(lua_State *L) {
+    bool ok = _vmForLuaApi->SaveQuickState();
+    lua_pushboolean(L, ok);
+    return 1;
+}
+
+int quickload(lua_State *L) {
+    bool ok = _vmForLuaApi->LoadQuickState();
+    lua_pushboolean(L, ok);
+    return 1;
+}
+
+int hasquickstate(lua_State *L) {
+    bool has = _vmForLuaApi->HasQuickState();
+    lua_pushboolean(L, has);
+    return 1;
+}
+
+int cycledisplayfilter(lua_State *L) {
+    int cur = _vmForLuaApi->getSetting("displayfilter");
+    int next = (cur + 1) % 4;
+    _vmForLuaApi->setSetting("displayfilter", next);
+    lua_pushinteger(L, next);
+    return 1;
+}
+
+int displayfilterlabel(lua_State *L) {
+    int cur = _vmForLuaApi->getSetting("displayfilter");
+    static const char* labels[4] = {
+        "display: clean",
+        "display: crt",
+        "display: bezel",
+        "display: bezel+crt"
+    };
+    int idx = (cur >= 0 && cur < 4) ? cur : 0;
+    lua_pushstring(L, labels[idx]);
+    return 1;
 }
 
 

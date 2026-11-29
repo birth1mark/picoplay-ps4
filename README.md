@@ -39,7 +39,7 @@ Pre-built packages are ready to install on any jailbroken PlayStation 4 running 
 4. You can also view the official listing online at [**pkg-zone.com/details/PPLA00008**](https://pkg-zone.com/details/PPLA00008).
 
 ### 📥 Option B: Manual USB Installation (Sideload via PKG)
-1. **Download the PKG:** [**⬇️ Download `picoplay-ps4.pkg` (v1.01)**](https://github.com/birth1mark/picoplay-ps4/releases/latest/download/picoplay-ps4.pkg) *(or view all [**GitHub Releases**](https://github.com/birth1mark/picoplay-ps4/releases))*.
+1. **Download the PKG:** [**⬇️ Download `picoplay-ps4.pkg` (v1.1.0)**](https://github.com/birth1mark/picoplay-ps4/releases/latest/download/picoplay-ps4.pkg) *(or view all [**GitHub Releases**](https://github.com/birth1mark/picoplay-ps4/releases))*.
    * *Or Build It Locally:* Run `make pkg` to generate `picoplay-ps4.pkg` in seconds.
 2. Format a USB flash drive as **exFAT** or **FAT32**.
 3. Copy `picoplay-ps4.pkg` directly to the root of your USB drive (e.g. `X:\picoplay-ps4.pkg`).
@@ -54,12 +54,14 @@ Pre-built packages are ready to install on any jailbroken PlayStation 4 running 
 
 ## ✨ Features
 
-- **In-App Lexaloffle BBS Store:** Browse, search and download community cartridges directly inside the application with 1-click download & play!
-- **Native 1080p Output:** Crisp integer scaling with selectable aspect ratios.
-- **Full DualShock 4 Integration:** Seamless mapping for D-Pad, Left Analog Stick, Face Buttons, and tactile controls.
+- **2-Player Local Multiplayer (DualShock 4):** Connect a 2nd DualShock 4 controller on PS4 for native `btn(i, 1)` / `btnp(i, 1)` couch co-op and versus gameplay!
+- **Quick Save / Quick Load (Save States):** Instant per-cartridge save states powered by Eris Lua + RAM + Audio persistence directly inside the Pause Menu (`Options`), stored in `/data/picoplay/states/`.
+- **CRT Scanlines & Retro Arcade Bezel:** Crisp 60 FPS PICO-8 cabinet bezel and optional subtle Trinitron scanlines with zero performance loss — toggle anytime via **`L1 + △`** or the Pause Menu.
+- **In-App Lexaloffle BBS Store + Live Search:** Browse curated community classics, **search the Lexaloffle BBS live by game title**, or enter any custom cart ID for 1-click download & play!
+- **Favorites & Library Filtering:** Press **`Up (▲)`** in the Arcade Carousel to star your favorite cartridges and **`Down (▼)`** to filter between All Carts and Favorites (`/data/picoplay/favorites.txt`).
+- **DualShock 4 Touchpad & Right Stick Mouse:** Smooth cursor emulation (`stat 32, 33, 34`) for mouse-driven classics like *Slipways*.
 - **Plug-and-Play USB Loading:** Automatically scans and launches `.p8` and `.p8.png` cartridges from USB drives (`/mnt/usb0/picoplay/`).
-- **Starter Classics Included:** Ships pre-bundled with open-source masterpieces ready to play without configuration.
-- **Persistent Save States:** Cartridge data and high scores automatically save to `/data/picoplay/cdata/`.
+- **Starter Classics Included & Persistent Cart Data:** Ships pre-bundled with open-source classics; `cartdata()` saves automatically to `/data/picoplay/cdata/`.
 - **Published on PKG-Zone:** Officially available on the PS4 Homebrew Store ecosystem ([pkg-zone.com/details/PPLA00008](https://pkg-zone.com/details/PPLA00008)). Built 100% clean-room with the community OpenOrbis toolchain (no copyrighted Sony SDK components).
 
 ---
@@ -68,14 +70,16 @@ Pre-built packages are ready to install on any jailbroken PlayStation 4 running 
 
 | DualShock 4 Button | PICO-8 Virtual Input | Function |
 | :--- | :--- | :--- |
-| **D-Pad / Left Stick** | `Left / Right / Up / Down` | Directional Movement |
+| **D-Pad / Left Stick** | `Left / Right / Up / Down` | Directional Movement (Arcade Menu: `◀▶` Browse · `▲` Favorite · `▼` Filter) |
+| **2nd DualShock 4** | `Player 2 (btn(i, 1))` | Full 2-Player Local Multiplayer (D-Pad / Left Stick + `✕` / `◯` / `▢`) |
 | **Cross (✕)** | `❎ (Button 5 / P8_KEY_X)` | Select / Play in Arcade Menu · Action 2 in Game |
 | **Circle (◯)** | `🅾 (Button 4 / P8_KEY_O)` | Switch Tab / Back in Menu · Action 1 in Game |
 | **Square (▢)** | `🅾 (Button 4 / P8_KEY_O)` | Alternate Action 1 in Game |
-| **Triangle (△)** | *Toggle Scaling* | Switch between Pixel-Perfect and Stretched 16:9 |
+| **Triangle (△)** | *Toggle Scaling* | Cycle Pixel-Perfect, Fit, and 16:9 Aspect Modes |
+| **L1 + Triangle (△)** | *Display Filter* | Cycle Clean / CRT Scanlines / Retro Arcade Bezel / Bezel + CRT |
 | **Right Stick / Touchpad** | `Mouse X / Y (stat 32, 33)` | Cursor Movement in Mouse-Driven Games (*Slipways*) |
 | **R2 / Touchpad Click / L2** | `Mouse Click (stat 34)` | Left / Right Click in Mouse-Driven Games |
-| **Options** | `Pause / Menu` | In-game PICO-8 Pause Menu |
+| **Options** | `Pause / Menu` | Pause Menu: Continue, **Quick Save**, **Quick Load**, Display Filter, Reset, Exit |
 | **L1 + R1 + Options** | *Exit* | Quick Exit back to PS4 Home Screen |
 
 ---

@@ -100,10 +100,13 @@ int cd(lua_State *L);
 int pwd(lua_State *L);
 int refreshcarts(lua_State *L);
 
-// bbs functions
+// bbs & favorites functions
 int bbs_listfeatured(lua_State *L);
+int bbs_search(lua_State *L);
 int bbs_download(lua_State *L);
 int bbs_isdownloaded(lua_State *L);
+int fav_list(lua_State *L);
+int fav_toggle(lua_State *L);
 
 int getbioserror(lua_State *L);
 int loaddefaultcart(lua_State *L);
@@ -111,6 +114,11 @@ int loadsettingscart(lua_State *L);
 int togglepausemenu(lua_State *L);
 int ispaused(lua_State *L);
 int resetcart(lua_State *L);
+int quicksave(lua_State *L);
+int quickload(lua_State *L);
+int hasquickstate(lua_State *L);
+int cycledisplayfilter(lua_State *L);
+int displayfilterlabel(lua_State *L);
 
 //settings functions
 

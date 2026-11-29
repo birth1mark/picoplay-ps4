@@ -79,8 +79,18 @@ const int PAD_RETRY_INTERVAL_FRAMES = 60;
 static int jxDir = 0;
 static int jyDir = 0;
 static int ps4PadHandle = -1;
+static OrbisUserServiceUserId ps4UserId1 = ORBIS_USER_SERVICE_USER_ID_INVALID;
 static uint32_t prevPadButtons = 0;
 static int padRetryCountdown = 0;
+
+// Player 2 DualShock 4 state
+static int jxDir2 = 0;
+static int jyDir2 = 0;
+static int ps4PadHandle2 = -1;
+static uint32_t prevPadButtons2 = 0;
+static int pad2RetryCountdown = 0;
+const int PAD2_RETRY_INTERVAL_FRAMES = 120;
+
 // Previous touchpad coordinates for relative-motion cursor emulation
 static bool prevTouchValid = false;
 static int prevTouchX = 0;
@@ -107,14 +117,21 @@ static void ensure_dir(const char* path) {
 }
 
 void Host::platformCleanup() {
-    // Release the DualShock 4 pad handle so the pad service is not leaked
+    // Release DualShock 4 pad handles so the pad service is not leaked
     // across app restarts / suspend-resume cycles.
     if (ps4PadHandle >= 0) {
         scePadClose(ps4PadHandle);
         ps4PadHandle = -1;
     }
+    if (ps4PadHandle2 >= 0) {
+        scePadClose(ps4PadHandle2);
+        ps4PadHandle2 = -1;
+    }
+    ps4UserId1 = ORBIS_USER_SERVICE_USER_ID_INVALID;
     prevPadButtons = 0;
+    prevPadButtons2 = 0;
     padRetryCountdown = 0;
+    pad2RetryCountdown = 0;
 }
 
 Host::Host(int windowWidth, int windowHeight) {
@@ -123,6 +140,7 @@ Host::Host(int windowWidth, int windowHeight) {
     ensure_dir("/data/picoplay");
     ensure_dir("/data/picoplay/cdata");
     ensure_dir("/data/picoplay/carts");
+    ensure_dir("/data/picoplay/states");
 
     setPlatformParams(
         WINDOW_SIZE_X,
@@ -139,9 +157,14 @@ Host::Host(int windowWidth, int windowHeight) {
 InputState_t Host::scanInput() {
     currKDown = 0;
     uint8_t kUp = 0;
+    currKDownP2 = 0;
+    uint8_t kUpP2 = 0;
     int prevJxDir = jxDir;
     int prevJyDir = jyDir;
+    int prevJxDir2 = jxDir2;
+    int prevJyDir2 = jyDir2;
     stretchKeyPressed = false;
+    filterKeyPressed = false;
     uint8_t mouseBtnState = 0;
 
     while (SDL_PollEvent(&event)) {
@@ -233,6 +256,9 @@ InputState_t Host::scanInput() {
                 if (ps4PadHandle < 0) {
                     ps4PadHandle = scePadOpen(userId, 0, 0, NULL);
                 }
+                if (ps4PadHandle >= 0) {
+                    ps4UserId1 = userId;
+                }
             }
             if (ps4PadHandle < 0) {
                 OrbisUserServiceLoginUserIdList userIdList;
@@ -243,7 +269,10 @@ InputState_t Host::scanInput() {
                             if (ps4PadHandle < 0) {
                                 ps4PadHandle = scePadOpen(userIdList.userId[i], 0, 0, NULL);
                             }
-                            if (ps4PadHandle >= 0) break;
+                            if (ps4PadHandle >= 0) {
+                                ps4UserId1 = userIdList.userId[i];
+                                break;
+                            }
                         }
                     }
                 }
@@ -267,6 +296,9 @@ InputState_t Host::scanInput() {
             uint32_t justReleased = ~btns & prevPadButtons;
             prevPadButtons = btns;
 
+            lDown = (btns & ORBIS_PAD_BUTTON_L1) != 0;
+            rDown = (btns & ORBIS_PAD_BUTTON_R1) != 0;
+
             if (justPressed & ORBIS_PAD_BUTTON_OPTIONS)  currKDown |= P8_KEY_PAUSE;
             if (justPressed & ORBIS_PAD_BUTTON_LEFT)     currKDown |= P8_KEY_LEFT;
             if (justPressed & ORBIS_PAD_BUTTON_RIGHT)    currKDown |= P8_KEY_RIGHT;
@@ -274,7 +306,13 @@ InputState_t Host::scanInput() {
             if (justPressed & ORBIS_PAD_BUTTON_DOWN)     currKDown |= P8_KEY_DOWN;
             if (justPressed & ORBIS_PAD_BUTTON_CROSS)    currKDown |= P8_KEY_X;
             if (justPressed & (ORBIS_PAD_BUTTON_CIRCLE | ORBIS_PAD_BUTTON_SQUARE)) currKDown |= P8_KEY_O;
-            if (justPressed & ORBIS_PAD_BUTTON_TRIANGLE) stretchKeyPressed = true;
+            if (justPressed & ORBIS_PAD_BUTTON_TRIANGLE) {
+                if (lDown) {
+                    filterKeyPressed = true;
+                } else {
+                    stretchKeyPressed = true;
+                }
+            }
 
             if (justReleased & ORBIS_PAD_BUTTON_OPTIONS) kUp |= P8_KEY_PAUSE;
             if (justReleased & ORBIS_PAD_BUTTON_LEFT)    kUp |= P8_KEY_LEFT;
@@ -283,9 +321,6 @@ InputState_t Host::scanInput() {
             if (justReleased & ORBIS_PAD_BUTTON_DOWN)    kUp |= P8_KEY_DOWN;
             if (justReleased & ORBIS_PAD_BUTTON_CROSS)   kUp |= P8_KEY_X;
             if (justReleased & (ORBIS_PAD_BUTTON_CIRCLE | ORBIS_PAD_BUTTON_SQUARE)) kUp |= P8_KEY_O;
-
-            lDown = (btns & ORBIS_PAD_BUTTON_L1) != 0;
-            rDown = (btns & ORBIS_PAD_BUTTON_R1) != 0;
 
             // Mouse cursor emulation via DualShock 4 Touchpad and Right Analog Stick.
             // Touchpad uses relative motion with sensitivity scaling and jitter filtering.
@@ -330,6 +365,69 @@ InputState_t Host::scanInput() {
         }
     }
 
+    // Player 2 DualShock 4 detection (throttled when disconnected) & polling
+    if (ps4PadHandle >= 0 && ps4PadHandle2 < 0) {
+        if (pad2RetryCountdown > 0) {
+            pad2RetryCountdown--;
+        } else {
+            OrbisUserServiceLoginUserIdList userIdList;
+            if (sceUserServiceGetLoginUserIdList(&userIdList) == 0) {
+                for (int i = 0; i < 4; i++) {
+                    OrbisUserServiceUserId uid = userIdList.userId[i];
+                    if (uid != ORBIS_USER_SERVICE_USER_ID_INVALID && uid != ps4UserId1) {
+                        int h2 = scePadGetHandle(uid, 0, 0);
+                        if (h2 < 0) {
+                            h2 = scePadOpen(uid, 0, 0, NULL);
+                        }
+                        if (h2 >= 0) {
+                            ps4PadHandle2 = h2;
+                            prevPadButtons2 = 0;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (ps4PadHandle2 < 0) {
+                pad2RetryCountdown = PAD2_RETRY_INTERVAL_FRAMES;
+            }
+        }
+    }
+
+    if (ps4PadHandle2 >= 0) {
+        OrbisPadData padData2;
+        memset(&padData2, 0, sizeof(padData2));
+        if (scePadReadState(ps4PadHandle2, &padData2) == 0 && padData2.connected) {
+            int lx2 = (int)padData2.leftStick.x - 128;
+            int ly2 = (int)padData2.leftStick.y - 128;
+            jxDir2 = (lx2 < -PAD_STICK_DEAD_ZONE) ? -1 : ((lx2 > PAD_STICK_DEAD_ZONE) ? 1 : 0);
+            jyDir2 = (ly2 < -PAD_STICK_DEAD_ZONE) ? -1 : ((ly2 > PAD_STICK_DEAD_ZONE) ? 1 : 0);
+
+            uint32_t btns2 = padData2.buttons;
+            uint32_t justPressed2 = btns2 & ~prevPadButtons2;
+            uint32_t justReleased2 = ~btns2 & prevPadButtons2;
+            prevPadButtons2 = btns2;
+
+            if (justPressed2 & ORBIS_PAD_BUTTON_LEFT)   currKDownP2 |= P8_KEY_LEFT;
+            if (justPressed2 & ORBIS_PAD_BUTTON_RIGHT)  currKDownP2 |= P8_KEY_RIGHT;
+            if (justPressed2 & ORBIS_PAD_BUTTON_UP)     currKDownP2 |= P8_KEY_UP;
+            if (justPressed2 & ORBIS_PAD_BUTTON_DOWN)   currKDownP2 |= P8_KEY_DOWN;
+            if (justPressed2 & ORBIS_PAD_BUTTON_CROSS)  currKDownP2 |= P8_KEY_X;
+            if (justPressed2 & (ORBIS_PAD_BUTTON_CIRCLE | ORBIS_PAD_BUTTON_SQUARE)) currKDownP2 |= P8_KEY_O;
+
+            if (justReleased2 & ORBIS_PAD_BUTTON_LEFT)  kUpP2 |= P8_KEY_LEFT;
+            if (justReleased2 & ORBIS_PAD_BUTTON_RIGHT) kUpP2 |= P8_KEY_RIGHT;
+            if (justReleased2 & ORBIS_PAD_BUTTON_UP)    kUpP2 |= P8_KEY_UP;
+            if (justReleased2 & ORBIS_PAD_BUTTON_DOWN)  kUpP2 |= P8_KEY_DOWN;
+            if (justReleased2 & ORBIS_PAD_BUTTON_CROSS) kUpP2 |= P8_KEY_X;
+            if (justReleased2 & (ORBIS_PAD_BUTTON_CIRCLE | ORBIS_PAD_BUTTON_SQUARE)) kUpP2 |= P8_KEY_O;
+        } else {
+            jxDir2 = 0;
+            jyDir2 = 0;
+            currKHeldP2 = 0;
+            prevPadButtons2 = 0;
+        }
+    }
+
     // L1 + R1 + Share / Options combo to exit back to PS4 menu
     if (lDown && rDown && (currKDown & P8_KEY_PAUSE)) {
         quit = 1;
@@ -338,7 +436,10 @@ InputState_t Host::scanInput() {
     currKHeld |= currKDown;
     currKHeld &= ~kUp;
 
-    // Analog stick mapped to D-pad inputs
+    currKHeldP2 |= currKDownP2;
+    currKHeldP2 &= ~kUpP2;
+
+    // Analog stick mapped to D-pad inputs (Player 1)
     if (jxDir > 0) {
         currKHeld |= P8_KEY_RIGHT;
         currKHeld &= ~(P8_KEY_LEFT);
@@ -365,12 +466,43 @@ InputState_t Host::scanInput() {
         currKDown &= ~(P8_KEY_UP | P8_KEY_DOWN);
     }
 
+    // Analog stick mapped to D-pad inputs (Player 2)
+    if (jxDir2 > 0) {
+        currKHeldP2 |= P8_KEY_RIGHT;
+        currKHeldP2 &= ~(P8_KEY_LEFT);
+        if (prevJxDir2 != jxDir2) currKDownP2 |= P8_KEY_RIGHT;
+    } else if (jxDir2 < 0) {
+        currKHeldP2 |= P8_KEY_LEFT;
+        currKHeldP2 &= ~(P8_KEY_RIGHT);
+        if (prevJxDir2 != jxDir2) currKDownP2 |= P8_KEY_LEFT;
+    } else if (prevJxDir2 != 0) {
+        currKHeldP2 &= ~(P8_KEY_RIGHT | P8_KEY_LEFT);
+        currKDownP2 &= ~(P8_KEY_RIGHT | P8_KEY_LEFT);
+    }
+
+    if (jyDir2 > 0) {
+        currKHeldP2 |= P8_KEY_DOWN;
+        currKHeldP2 &= ~(P8_KEY_UP);
+        if (prevJyDir2 != jyDir2) currKDownP2 |= P8_KEY_DOWN;
+    } else if (jyDir2 < 0) {
+        currKHeldP2 |= P8_KEY_UP;
+        currKHeldP2 &= ~(P8_KEY_DOWN);
+        if (prevJyDir2 != jyDir2) currKDownP2 |= P8_KEY_UP;
+    } else if (prevJyDir2 != 0) {
+        currKHeldP2 &= ~(P8_KEY_UP | P8_KEY_DOWN);
+        currKDownP2 &= ~(P8_KEY_UP | P8_KEY_DOWN);
+    }
+
     return InputState_t {
         currKDown,
         currKHeld,
         (int16_t)touchLocation.x,
         (int16_t)touchLocation.y,
-        mouseBtnState
+        mouseBtnState,
+        false,
+        "",
+        currKDownP2,
+        currKHeldP2
     };
 }
 
